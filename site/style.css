@@ -1441,3 +1441,19 @@ html:has(.modale:not([hidden])),body:has(.modale:not([hidden])){overflow:hidden;
 .ps-apps .pa-grille{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
 .ps-apps .pa-rond{width:44px;height:44px;font-size:17px}
 .monag-opt-corps .ps-apps .pa-grille{grid-template-columns:repeat(auto-fill,minmax(58px,1fr))}
+
+/* Sondage : encart graphique en bâtons */
+.sond-graph{background:#fff;border:2px solid var(--vert);border-radius:14px;padding:10px 10px 8px;margin:0 auto 12px;max-width:640px;box-shadow:3px 3px 0 var(--rose)}
+.sond-graph h3{margin:0 0 8px;text-align:center;font-size:15px;color:var(--vert-fonce)}
+.sg-zone{display:flex;align-items:flex-end;gap:6px;padding:0 2px}
+.sg-col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center}
+.sg-nb{font-weight:700;font-size:13px;line-height:18px;min-height:18px;color:var(--vert-fonce)}
+.sg-bat{width:100%;max-width:38px;height:150px;display:flex;flex-direction:column;justify-content:flex-end;background:#f1f3f2;border-radius:6px 6px 0 0;overflow:hidden;border-bottom:2px solid #c9d1cd}
+.sg-bat span{display:block;width:100%}
+.sg-col.top .sg-bat{outline:3px solid var(--rose);outline-offset:-1px}
+.sg-col.top .sg-nb{color:var(--rose)}
+.sg-j{display:flex;flex-direction:column;align-items:center;margin-top:4px;line-height:1.15;font-size:11px;color:var(--gris)}
+.sg-j b{font-size:13px;color:var(--vert-fonce)}
+.sond-graph .sond-res-leg{margin:10px 0 0;text-align:center;font-size:12px}
+.sg-conclu{text-align:center;font-weight:700;margin:4px 0 0;font-size:14px}
+@media (max-width:600px){.sg-zone{gap:3px}.sg-bat{height:130px}}

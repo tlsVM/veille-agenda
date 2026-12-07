@@ -1872,9 +1872,33 @@
       z.appendChild(el('p', 'vide', 'Aucun sondage en cours pour le moment.'));
       v.appendChild(z); return;
     }
-    var elus = (D.elus || []).slice(); // élu·es + Hugo (collaborateur), qui peut aussi répondre
+    var elus = (D.elus || []).slice(); // élu·es + Hugo (collaborateur) : tous les membres de l'appli votent
     var R = ((D.sondages || {})[SONDAGE.id]) || {}, crs = creneauxSondage();
     var tete = el('div', 'sond-tete'); tete.appendChild(el('h2', 'h2', '📊 ' + SONDAGE.titre)); tete.appendChild(el('p', 'sond-txt', SONDAGE.texte)); v.appendChild(tete);
+    // Encart du haut : graphique en bâtons, un bâton par date (vert oui, jaune « je me libérerai », rouge non)
+    (function () {
+      var n = elus.length || 1, enc = el('section', 'sond-graph');
+      enc.appendChild(el('h3', '', '📊 Résultats par jour'));
+      var stats = crs.map(function (c) { var r = R[c] || {}, o = 0, b = 0, x = 0; elus.forEach(function (e) { if (r[e] === 'oui') o++; else if (r[e] === 'sib') b++; else if (r[e] === 'non') x++; }); return { c: c, o: o, b: b, n: x }; });
+      var max = Math.max.apply(null, stats.map(function (t) { return t.o + t.b; }).concat([0]));
+      var g = el('div', 'sg-zone');
+      stats.forEach(function (t) {
+        var col = el('div', 'sg-col' + (max && t.o + t.b === max ? ' top' : ''));
+        col.title = t.o + ' oui · ' + t.b + ' je me libérerai · ' + t.n + ' non';
+        col.appendChild(el('span', 'sg-nb', (t.o + t.b) ? String(t.o + t.b) : ''));
+        var bat = el('div', 'sg-bat');
+        [['n', t.n], ['b', t.b], ['o', t.o]].forEach(function (p) { if (p[1]) { var s2 = el('span', 'j-' + p[0]); s2.style.height = (p[1] / n * 100) + '%'; bat.appendChild(s2); } });
+        col.appendChild(bat);
+        var d = dDe(t.c.slice(0, 10)), lj = el('span', 'sg-j'); lj.appendChild(el('span', '', JC[d.getDay()].replace('.', ''))); lj.appendChild(el('b', '', String(d.getDate()))); col.appendChild(lj);
+        g.appendChild(col);
+      });
+      enc.appendChild(g);
+      var leg = el('p', 'sond-res-leg'); leg.innerHTML = '<i class="c-oui">✓</i> oui · <i class="c-sib">~</i> je me libérerai · <i class="c-non">✗</i> non · chiffre = présents possibles sur ' + elus.length;
+      enc.appendChild(leg);
+      if (max) { var tops = stats.filter(function (t) { return t.o + t.b === max; }); enc.appendChild(el('p', 'sg-conclu', '👉 ' + (tops.length > 1 ? 'À égalité : ' : 'En tête : ') + tops.map(function (t) { var d = dDe(t.c.slice(0, 10)); return JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS[d.getMonth()]; }).join(', ') + ' (' + max + ' présents possibles)')); }
+      else enc.appendChild(el('p', 'sg-conclu', 'Pas encore de réponse.'));
+      v.appendChild(enc);
+    })();
     // Qui a répondu
     var repondu = elus.filter(function (n) { return crs.some(function (c) { return (R[c] || {})[n]; }); });
     var manque = elus.filter(function (n) { return repondu.indexOf(n) < 0; });
