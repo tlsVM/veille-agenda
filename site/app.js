@@ -52,6 +52,7 @@
   // ---------- État ----------
   var D = { evenements: [], actus: [], quartiers: [], presences: {}, elus: [] };
   var vue = store('vm-vue') || 'jour';
+  try { var vueLien = new URLSearchParams(location.search).get('vue'); if (/^(jour|agenda|quartiers|archives|sondage|recherche)$/.test(vueLien || '')) { vue = vueLien; store('vm-vue', vue); history.replaceState(null, '', location.pathname); } } catch (e) {}
   var filtre = 'tout';
   var jourChoisi = '';
   var monAgenda = false; // bouton rose « Agenda de … » : seulement mes présences
