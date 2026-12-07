@@ -1457,3 +1457,10 @@ html:has(.modale:not([hidden])),body:has(.modale:not([hidden])){overflow:hidden;
 .sond-graph .sond-res-leg{margin:10px 0 0;text-align:center;font-size:12px}
 .sg-conclu{text-align:center;font-weight:700;margin:4px 0 0;font-size:14px}
 @media (max-width:600px){.sg-zone{gap:3px}.sg-bat{height:130px}}
+
+/* Modifier un événement (Hugo) */
+.par-qui.modif-hugo{opacity:.85}
+.aj-secondaire{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08)}
+.aj-secondaire .aj-suppr{color:#c62828}
+.g-ic .bt-modif{font-size:13px}
+.bt-modif:hover,.bt-modif:focus-visible{color:#158c57;background:rgba(21,140,87,.08)}

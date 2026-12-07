@@ -77,15 +77,17 @@
   // Une ligne « Réunion de groupe » dans la feuille à la même date la remplace (autre heure, lieu, « Annulée »…).
   function ajouterReunionsGroupe() {
     var deja = {};
-    D.evenements.forEach(function (e) { if (e.type === 'Réunion de groupe') deja[e.date] = 1; });
+    D.evenements.forEach(function (e) { if (e.type === 'Réunion de groupe') deja[e.date] = 1; deja[e.id] = 1; });
     for (var d = dDe('2026-10-05'), fin = ajout(new Date(), 70); d <= fin; d = ajout(d, 7)) {
-      var k = cle(d); if (deja[k]) continue;
+      var k = cle(d); if (deja[k] || deja['rg' + k.replace(/-/g, '')]) continue;
       D.evenements.push({ id: 'rg' + k.replace(/-/g, ''), date: k, heure: '12:30', type: 'Réunion de groupe', titre: 'Réunion de groupe Vivre Mieux', lieu: '', details: '' });
     }
   }
   function rafraichirPresences() {
     fetch('api.php?a=pres&nom=' + encodeURIComponent(moi || ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d.presences) return; D.presences = d.presences; majPresences();
+      // un événement modifié par Hugo : on relit tout (sauf si une fenêtre est ouverte)
+      if (d.corrections_v !== undefined && D.corrections_v !== undefined && d.corrections_v !== D.corrections_v && !document.querySelector('.modale:not([hidden]), .nt-pop')) { var y0 = window.scrollY; charger(true).then(function () { window.scrollTo(0, y0); }); return; }
       if (typeof d.chat_nonlus === 'number') majBadgeChat(d.chat_nonlus);
       // événements supprimés par Hugo : visibles par tous en moins de 20 secondes
       if (d.masques && d.masques.slice().sort().join(',') !== Object.keys(MASQUES).sort().join(',')) {
@@ -366,6 +368,17 @@
         pa.appendChild(document.createTextNode(' · ')); pa.appendChild(bm); pa.appendChild(document.createTextNode(' · ')); pa.appendChild(bs);
       }
       c.appendChild(pa);
+    } else if (estHugo()) { // Hugo : modifier n'importe quel événement (horaire, titre, lieu…)
+      var pm = el('div', 'par-qui modif-hugo');
+      if (e.corrige === 'oui') pm.appendChild(document.createTextNode('✎ modifié dans l\'appli · '));
+      var bm2 = el('button', 'lien-discret', e.corrige === 'oui' ? 'modifier encore' : '✎ modifier'); bm2.type = 'button';
+      bm2.addEventListener('click', function (ev) { ev.stopPropagation(); ouvrirAjout(e, true); }); pm.appendChild(bm2);
+      if (e.corrige === 'oui') {
+        var bo = el('button', 'lien-discret', 'revenir à l\'original'); bo.type = 'button';
+        bo.addEventListener('click', function (ev) { ev.stopPropagation(); revenirOriginal(e); });
+        pm.appendChild(document.createTextNode(' · ')); pm.appendChild(bo);
+      }
+      c.appendChild(pm);
     }
     if (t.g !== 'majo') c.appendChild(blocPresence(e.id));
     c.appendChild(btCopie(function () { return texteEv(e, true); }, 'Copier cet événement'));
@@ -864,12 +877,16 @@
   // Couleurs proposées à la création (celles des thèmes, reprises dans l'agenda Gmail)
   var COULEURS_AJOUT = [['#b39ddb', 'Glycine (réunion de groupe)'], ['#3f51b5', 'Myrtille (protocole)'], ['#039be5', 'Paon (commission)'], ['#e67c73', 'Flamant (quartier)'], ['#e08a1e', 'Mandarine (association)'], ['#e00000', 'Rouge (militant)'], ['#a9874f', 'Doré (culture)'], ['#0b8043', 'Basilic (conférence)'], ['#616161', 'Graphite']];
 
-  function ouvrirAjout(existant) {
+  // correction = true : Hugo modifie un événement venu de la feuille, de l'agenda Gmail ou une réunion de groupe
+  function ouvrirAjout(existant, correction) {
     if (!D.ajout_actif) { alert('L\'ajout de rendez-vous sera disponible dès que Hugo aura mis en place le code d\'accès du groupe.'); return; }
     if (!moi) { ouvrirChoix(); return; }
     var e0 = existant || {};
+    correction = !!(correction && existant && e0.ajoute !== 'oui');
+    var dm = document.querySelector('.modale.ev-detail-m'); if (dm) dm.remove();
     var m = el('div', 'modale'), bx = el('form', 'modale-boite ajout'); bx.setAttribute('role', 'dialog');
-    bx.appendChild(el('h2', '', existant ? 'Modifier le rendez-vous' : 'Ajouter un rendez-vous'));
+    bx.appendChild(el('h2', '', existant ? 'Modifier l\'événement' : 'Ajouter un rendez-vous'));
+    if (correction) bx.appendChild(el('p', 'nb', 'La modification s\'affiche pour tous les élus et est recopiée dans l\'agenda Gmail du groupe. La feuille Google n\'est pas modifiée.'));
     var photoData = e0.photo === 'oui' ? 'garder' : '';
     if (!existant) {
       bx.appendChild(el('p', '', 'Collez le message reçu, collez une image ou ajoutez une photo : les champs se remplissent tout seuls. Vérifiez puis ajoutez.'));
@@ -882,7 +899,7 @@
     bph.addEventListener('click', function () { inp.click(); });
     var apercu = el('div', 'aj-apercu'), etat = el('span', 'nb');
     if (e0.photo === 'oui') { var im0 = el('img'); im0.src = 'api.php?a=photo&id=' + e0.id; im0.alt = ''; apercu.appendChild(im0); }
-    lignePh.appendChild(bph); lignePh.appendChild(inp); lignePh.appendChild(etat); lignePh.appendChild(apercu); bx.appendChild(lignePh);
+    lignePh.appendChild(bph); lignePh.appendChild(inp); lignePh.appendChild(etat); lignePh.appendChild(apercu); if (!correction) bx.appendChild(lignePh);
 
     function champ(lab, type, val, attrs) {
       var l = el('label', 'aj-champ'); l.appendChild(el('span', '', lab));
@@ -897,8 +914,10 @@
     var fL = champ('Lieu', 'text', e0.lieu, { maxlength: '200' });
     var fQ = champ('Quartier (facultatif)', 'text', e0.quartier, { maxlength: '80' });
     var ls = el('label', 'aj-champ'); ls.appendChild(el('span', '', 'Thème')); var fY = el('select');
-    THEMES_AJOUT.forEach(function (x) { var o = el('option', '', x[1]); o.value = x[0]; fY.appendChild(o); });
-    fY.value = THEMES_AJOUT.some(function (x) { return x[0] === e0.type; }) ? e0.type : 'Autre'; ls.appendChild(fY); bx.appendChild(ls);
+    var themes = THEMES_AJOUT.slice();
+    if (e0.type && !themes.some(function (x) { return x[0] === e0.type; })) themes.unshift([e0.type, e0.type]); // thème d'origine (ex. Réunion officielle) gardé tel quel
+    themes.forEach(function (x) { var o = el('option', '', x[1]); o.value = x[0]; fY.appendChild(o); });
+    fY.value = themes.some(function (x) { return x[0] === e0.type; }) ? e0.type : 'Autre'; ls.appendChild(fY); bx.appendChild(ls);
     var fK = champ('Lien (facultatif)', 'url', e0.lien, { placeholder: 'https://…' });
     var fX = champ('Détails (facultatif)', 'textarea', e0.details, { rows: '3', maxlength: '1500' });
     // Important + couleur + envoi aux membres
@@ -916,7 +935,7 @@
     pastille('', 'Couleur du thème'); COULEURS_AJOUT.forEach(function (x) { pastille(x[0], x[1]); });
     lc.appendChild(rg); bx.appendChild(lc);
     var le = el('label', 'aj-pres'); var fE = el('input'); fE.type = 'checkbox';
-    le.appendChild(fE); le.appendChild(document.createTextNode(existant ? ' 📧 Renvoyer l\'invitation à tous les membres (mail pro)' : ' 📧 Envoyer à tous les membres (mail pro)')); bx.appendChild(le);
+    le.appendChild(fE); le.appendChild(document.createTextNode(existant ? ' 📧 Renvoyer l\'invitation à tous les membres (mail pro)' : ' 📧 Envoyer à tous les membres (mail pro)')); if (!correction) bx.appendChild(le);
     var pres = null;
     if (!existant) {
       var lp = el('label', 'aj-pres'); pres = el('input'); pres.type = 'checkbox';
@@ -955,9 +974,33 @@
     var ann = el('button', 'gest-fermer', 'Annuler'); ann.type = 'button'; ann.addEventListener('click', function () { m.remove(); });
     var ok = el('button', 'bt-valider', existant ? 'Enregistrer' : '➕ Ajouter à l\'agenda'); ok.type = 'submit';
     act.appendChild(ann); act.appendChild(ok); bx.appendChild(err); bx.appendChild(act);
+    if (correction) { // supprimer ou revenir à l'original, depuis la même fenêtre
+      var sec = el('div', 'aj-secondaire');
+      if (e0.corrige === 'oui') {
+        var bo = el('button', 'lien-discret', '↩ Revenir à l\'original'); bo.type = 'button';
+        bo.addEventListener('click', function () { m.remove(); revenirOriginal(e0); }); sec.appendChild(bo);
+      }
+      var bsu = el('button', 'lien-discret aj-suppr', '🗑 Supprimer cet événement'); bsu.type = 'button';
+      bsu.addEventListener('click', function () { m.remove(); btSuppr(e0).click(); }); sec.appendChild(bsu);
+      bx.appendChild(sec);
+    }
     bx.addEventListener('submit', function (ev) {
       ev.preventDefault(); err.textContent = '';
       if (!fT.value.trim() || !fD.value) { err.textContent = 'Il faut au moins un titre et une date.'; return; }
+      if (correction) {
+        var code = codeHugo(); if (!code) return;
+        // un événement sur plusieurs jours garde sa durée si on change la date de début
+        var fin = '';
+        if (e0.date_fin && e0.date_fin > e0.date) fin = cle(ajout(dDe(e0.date_fin), Math.round((dDe(fD.value) - dDe(e0.date)) / 86400000)));
+        ok.disabled = true; ok.textContent = 'Envoi…';
+        var cc = { code: code, id: e0.id, titre: fT.value, date: fD.value, date_fin: fin, heure: fH.value, lieu: fL.value, quartier: fQ.value, type: fY.value, lien: fK.value, details: fX.value, important: fI.checked ? 'oui' : '', couleur: couleur };
+        fetch('api.php?a=corriger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cc) }).then(function (r) { return r.json(); }).then(function (d) {
+          if (d.erreur === 'code') { try { localStorage.removeItem('vm-code-envoi'); } catch (x) {} throw new Error('code'); }
+          if (!d.ok) throw d;
+          store('vm-code-envoi', code); m.remove(); jourChoisi = fD.value; return charger(true);
+        }).catch(function (x) { ok.disabled = false; ok.textContent = 'Réessayer'; err.textContent = x && x.message === 'code' ? 'Code d\'envoi incorrect.' : 'La modification n\'a pas pu être enregistrée. Vérifiez la connexion et réessayez.'; });
+        return;
+      }
       ok.disabled = true; ok.textContent = 'Envoi…';
       var corps = { nom: moi, id: e0.id || '', titre: fT.value, date: fD.value, heure: fH.value, lieu: fL.value, quartier: fQ.value, type: fY.value, lien: fK.value, details: fX.value, photo: photoData, important: fI.checked ? 'oui' : '', couleur: couleur, envoyer: fE.checked ? 'oui' : '' };
       fetch('api.php?a=ajout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }).then(function (r) { return r.json(); }).then(function (d) {
@@ -970,6 +1013,16 @@
     m.addEventListener('click', function (e) { if (e.target === m) m.remove(); });
     m.appendChild(bx); document.body.appendChild(m);
     if (ta) setTimeout(function () { ta.focus(); }, 50);
+  }
+  function revenirOriginal(e) {
+    if (!confirm('Annuler les modifications de « ' + e.titre + ' » et revenir à la version d\'origine ?')) return;
+    var code = codeHugo(); if (!code) return;
+    fetch('api.php?a=corriger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, id: e.id, annuler: '1' }) }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.erreur === 'code') { try { localStorage.removeItem('vm-code-envoi'); } catch (x) {} alert('Code incorrect.'); return; }
+      if (!d.ok) throw d; store('vm-code-envoi', code);
+      var dm = document.querySelector('.modale.ev-detail-m'); if (dm) dm.remove();
+      charger(true);
+    }).catch(function () { alert('Le retour à l\'original n\'a pas marché. Réessayez.'); });
   }
   function supprimerAjout(e) {
     if (!confirm('Supprimer « ' + e.titre + ' » de l\'agenda ?')) return;
@@ -1077,7 +1130,11 @@
       ba.addEventListener('click', function (ev) { ev.stopPropagation(); ouvrirAjoutAgenda(e); }); ic.appendChild(ba);
     }
     ic.appendChild(btCopie(function () { return texteEv(e, true); }, 'Copier cet événement'));
-    if (estHugo()) ic.appendChild(btSuppr(e));
+    if (estHugo()) {
+      var bm = el('button', 'bt-suppr bt-modif', '✎'); bm.type = 'button'; bm.title = 'Modifier cet événement'; bm.setAttribute('aria-label', 'Modifier « ' + e.titre + ' »');
+      bm.addEventListener('click', function (ev) { ev.stopPropagation(); ouvrirAjout(e, e.ajoute !== 'oui'); }); ic.appendChild(bm);
+      ic.appendChild(btSuppr(e));
+    }
     return ic;
   }
   function dateCourteFr(k) { var d = dDe(k); return d.getDate() + ' ' + MC[d.getMonth()].toLowerCase(); }

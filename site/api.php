@@ -248,7 +248,11 @@ function fusionIcal($evs) {
   $g = icalEvenements(); if (!$g) { return $evs; }
   $parJour = [];
   foreach ($evs as $i => $e) { $parJour[$e['date'] ?? ''][] = $i; }
+  $parGid = [];
+  foreach ($evs as $i => $e) { if (!empty($e['gid'])) { $parGid[$e['gid']] = 1; } }
   foreach ($g as $x) {
+    // ligne déjà reliée à cet événement Gmail (ex. corrigée depuis l'application) : pas de doublon, même si l'heure diffère
+    if (!empty($x['gid']) && isset($parGid[$x['gid']])) { continue; }
     // on cherche la ligne de la plateforme qui correspond le mieux (heure, mots du titre et du lieu)
     $double = null; $meilleur = 0; $memes = [];
     foreach ($parJour[$x['date']] ?? [] as $i) {
@@ -371,11 +375,28 @@ function couleurGoogle($e) {
   return COULEURS_GOOGLE[$e['type'] ?? ''] ?? '';
 }
 
-function pousserVersGoogle($id) {
+// début et fin au format de l'agenda Google (garde la durée de l'événement Gmail s'il en a une, sinon 1h30)
+function horaireGoogle($e, $g = null) {
+  if (!empty($e['heure'])) {
+    $duree = 90;
+    if ($g && isset($g['start']['dateTime'], $g['end']['dateTime'])) { $duree = max(15, (int)round((strtotime($g['end']['dateTime']) - strtotime($g['start']['dateTime'])) / 60)); }
+    $deb = new DateTime($e['date'] . ' ' . $e['heure'], new DateTimeZone('Europe/Paris')); $fin = (clone $deb)->modify("+$duree minutes");
+    if (!empty($e['date_fin']) && $e['date_fin'] > $e['date']) { $fin = new DateTime($e['date_fin'] . ' ' . $fin->format('H:i'), new DateTimeZone('Europe/Paris')); }
+    return ['start' => ['dateTime' => $deb->format('Y-m-d\TH:i:s'), 'timeZone' => 'Europe/Paris'], 'end' => ['dateTime' => $fin->format('Y-m-d\TH:i:s'), 'timeZone' => 'Europe/Paris']];
+  }
+  $f = new DateTime(!empty($e['date_fin']) ? $e['date_fin'] : $e['date']); $f->modify('+1 day');
+  return ['start' => ['date' => $e['date']], 'end' => ['date' => $f->format('Y-m-d')]];
+}
+
+// $complet : l'événement a été modifié dans l'application → on recopie aussi titre, lieu, date et heure dans l'agenda Gmail
+// $forcer : version de l'événement à écrire (retour à l'original)
+function pousserVersGoogle($id, $complet = false, $forcer = null) {
   global $DATA;
-  if (!is_file("$DATA/google-cle.json") || !preg_match('/^[a-z0-9]{3,40}$/', $id) || strpos($id, 'rg') === 0) { return; }
+  if (!is_file("$DATA/google-cle.json") || !preg_match('/^[a-z0-9]{3,40}$/', $id) || (strpos($id, 'rg') === 0 && !$complet)) { return; }
   $tous = tousEvenements(); $e = null; foreach ($tous as $x) { if ($x['id'] === $id) { $e = $x; break; } }
+  if ($forcer) { $e = array_merge($e ?? [], $forcer); }
   if (!$e || ($e['type'] ?? '') === 'Majorité') { return; }
+  if ($complet && empty($e['gid']) && strpos($id, 'rg') === 0) { return; } // réunion de groupe générée par l'appli, absente de Gmail : rien à recopier
   // les réunions de groupe ne partent vers Gmail que si un·e élu·e les a ajoutées depuis la plateforme
   if (($e['type'] ?? '') === 'Réunion de groupe' && ($e['ajoute'] ?? '') !== 'oui') { return; }
   // pas encore relié par l'iCal (qui peut avoir du retard) : on cherche directement dans l'agenda Gmail le même jour
@@ -386,6 +407,13 @@ function pousserVersGoogle($id) {
   if (!empty($e['gid'])) {
     $g = gapi('GET', '/' . rawurlencode($e['gid'])); if ($g === null) { return; }
     $desc = sansPresences($g['description'] ?? '') . $bloc;
+    if ($complet) { // modification faite dans l'application : titre, lieu, date et heure recopiés dans Gmail
+      $prefixe = preg_match('/^\s*\[(commission|comission)\]/i', $g['summary'] ?? '') ? '[COMMISSION] ' : '';
+      $maj = array_merge(['summary' => $prefixe . titreGoogle($e), 'location' => trim(($e['lieu'] ?? '') . (!empty($e['quartier']) ? ' (' . $e['quartier'] . ')' : ''))], horaireGoogle($e, $g));
+      if ($desc !== ($g['description'] ?? '')) { $maj['description'] = $desc; }
+      if (gapi('PATCH', '/' . rawurlencode($e['gid']) . '?sendUpdates=none', $maj) !== null) { journalGoogle("modifié $id → {$e['date']} " . ($e['heure'] ?? '') . " {$e['titre']}"); }
+      return;
+    }
     if ($desc !== ($g['description'] ?? '')) { gapi('PATCH', '/' . rawurlencode($e['gid']) . '?sendUpdates=none', ['description' => $desc]); journalGoogle("présences $id → " . implode(' / ', $lignes)); }
     return;
   }
@@ -397,6 +425,7 @@ function pousserVersGoogle($id) {
     $g = $trouve['items'][0];
     $maj = ['description' => trim($base . $bloc . "\n\n" . MARQUE_PLATEFORME), 'summary' => titreGoogle($e)];
     $cid = couleurGoogle($e); if ($cid !== '') { $maj['colorId'] = $cid; }
+    if ($complet) { $maj = array_merge($maj, ['location' => trim(($e['lieu'] ?? '') . (!empty($e['quartier']) ? ' (' . $e['quartier'] . ')' : ''))], horaireGoogle($e, $g)); }
     gapi('PATCH', '/' . rawurlencode($g['id']) . '?sendUpdates=none', $maj);
     journalGoogle("maj $id"); return;
   }
@@ -417,12 +446,12 @@ function pousserVersGoogle($id) {
 }
 
 // Répond tout de suite à l'élu, puis met l'agenda Gmail à jour (sans le faire attendre)
-function sortirPuisGoogle($donnees, $id, $envoyeur = '') {
+function sortirPuisGoogle($donnees, $id, $envoyeur = '', $complet = false, $forcer = null) {
   ignore_user_abort(true);
   echo json_encode($donnees, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
   if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); } else { @ob_flush(); flush(); }
   if ($envoyeur !== '') { try { envoyerAuxMembres($id, $envoyeur); } catch (Throwable $t) { journalMail('erreur ' . $t->getMessage()); } }
-  try { pousserVersGoogle($id); } catch (Throwable $t) { journalGoogle('erreur ' . $t->getMessage()); }
+  try { pousserVersGoogle($id, $complet, $forcer); } catch (Throwable $t) { journalGoogle('erreur ' . $t->getMessage()); }
   exit;
 }
 
@@ -687,7 +716,7 @@ function enregistrerAjout() {
     $e['auteur'] = $nom; $e['cree'] = date('c'); $p[] = $e; return $p;
   });
   @file_put_contents("$DATA/journal-ajouts.log", date('c') . "\t" . ($nouveau ? 'ajout' : 'modif') . "\t$id\t$nom\t{$e['date']}\t{$e['titre']}\n", FILE_APPEND | LOCK_EX);
-  sortirPuisGoogle(['ok' => true, 'id' => $id, 'envoi' => $envoyer], $id, $envoyer ? $nom : '');
+  sortirPuisGoogle(['ok' => true, 'id' => $id, 'envoi' => $envoyer], $id, $envoyer ? $nom : '', !$nouveau);
 }
 
 // ---------- Export vers les agendas personnels (Google, Apple, Outlook) ----------
@@ -704,13 +733,46 @@ function cleIcs($nom) { return substr(hash_hmac('sha256', $nom, secretIcs()), 0,
 function masques() { global $DATA; $f = "$DATA/masques.json"; if (!is_file($f)) { return []; } $m = json_decode(file_get_contents($f), true); return is_array($m) ? $m : []; }
 function sansMasques($evs) { $m = masques(); if (!$m) { return $evs; } return array_values(array_filter($evs, function ($e) use ($m) { return !isset($m[$e['id'] ?? '']); })); }
 
+// Événements corrigés par Hugo depuis l'application (horaire, titre, lieu…) : ~/agenda-data/corrections.json
+// La feuille Google et l'agenda Gmail ne sont pas réécrits : la correction s'applique par-dessus, à chaque lecture.
+const CHAMPS_CORRECTION = ['titre', 'date', 'heure', 'date_fin', 'lieu', 'quartier', 'type', 'lien', 'details', 'important', 'couleur'];
+function corrections() { global $DATA; $f = "$DATA/corrections.json"; if (!is_file($f)) { return []; } $c = json_decode(file_get_contents($f), true); return is_array($c) ? $c : []; }
+function versionCorrections() { global $DATA; $f = "$DATA/corrections.json"; return is_file($f) ? (string)filemtime($f) : ''; }
+function avecCorrections($evs, $creerReunions = false) {
+  $c = corrections(); if (!$c) { return $evs; }
+  $vus = [];
+  foreach ($evs as &$e) {
+    $id = $e['id'] ?? ''; if (!isset($c[$id])) { continue; }
+    foreach (CHAMPS_CORRECTION as $k) { if (array_key_exists($k, $c[$id])) { $e[$k] = $c[$id][$k]; } }
+    if (!empty($c[$id]['gid']) && empty($e['gid'])) { $e['gid'] = $c[$id]['gid']; } // reste relié à l'agenda Gmail même si l'heure a changé
+    $e['corrige'] = 'oui'; $vus[$id] = 1;
+  }
+  unset($e);
+  if ($creerReunions) { // réunion de groupe du lundi (générée par l'application) déplacée ou modifiée
+    foreach ($c as $id => $x) {
+      if (!isset($vus[$id]) && preg_match('/^rg\d{8}$/', $id)) {
+        $r = ['id' => $id, 'type' => 'Réunion de groupe', 'titre' => 'Réunion de groupe Vivre Mieux', 'lieu' => '', 'details' => '', 'corrige' => 'oui'];
+        foreach (CHAMPS_CORRECTION as $k) { if (array_key_exists($k, $x)) { $r[$k] = $x[$k]; } }
+        if (!empty($r['date'])) { $evs[] = $r; }
+      }
+    }
+  }
+  return $evs;
+}
+// liste complète des événements, telle que l'application l'affiche
+function listeEvenements($d) {
+  $brut = array_merge($d['evenements'] ?? [], ajouts());
+  return sansMasques(avecCorrections(fusionIcal(avecCorrections($brut)), true));
+}
+
 function tousEvenements() {
   $d = donnees();
-  $evs = sansMasques(fusionIcal(array_merge($d['evenements'] ?? [], ajouts())));
+  $evs = listeEvenements($d);
   $ids = [];
   foreach ($evs as $e) { $ids[$e['id']] = 1; }
+  $m0 = masques();
   foreach (array_keys(presences()) as $id) { // réunions de groupe du lundi (créées par l'application)
-    if (!isset($ids[$id]) && preg_match('/^rg(\d{4})(\d{2})(\d{2})$/', $id, $m)) {
+    if (!isset($ids[$id]) && !isset($m0[$id]) && preg_match('/^rg(\d{4})(\d{2})(\d{2})$/', $id, $m)) {
       $evs[] = ['id' => $id, 'date' => "$m[1]-$m[2]-$m[3]", 'heure' => '12:30', 'type' => 'Réunion de groupe', 'titre' => 'Réunion de groupe Vivre Mieux', 'lieu' => '', 'details' => ''];
     }
   }
@@ -1061,7 +1123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $a === 'pres') {
 
 if ($a === 'pres') {
   $qui = (string)($_GET['nom'] ?? '');
-  sortir(['presences' => presences(), 'notifs' => notifsRecentes(), 'notif_etat' => notifEtat(), 'masques' => array_keys(masques()),
+  sortir(['presences' => presences(), 'notifs' => notifsRecentes(), 'notif_etat' => notifEtat(), 'masques' => array_keys(masques()), 'corrections_v' => versionCorrections(),
     'chat_nonlus' => in_array($qui, ELUS, true) ? chatNonLus($qui) : 0]);
 }
 
@@ -1144,6 +1206,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $a === 'masquer') {
   sortir(['ok' => true, 'masques' => array_keys($m)]);
 }
 
+// Modifier n'importe quel événement (horaire, titre, lieu, détails…) ou revenir à l'original : réservé à Hugo (code d'envoi)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $a === 'corriger') {
+  $d = json_decode(file_get_contents('php://input'), true); if (!is_array($d)) { sortir(['erreur' => 'format'], 400); }
+  if (!codeHugoOk($d['code'] ?? '')) { sleep(1); sortir(['erreur' => 'code'], 403); }
+  $id = (string)($d['id'] ?? '');
+  if (!preg_match('/^[a-z0-9]{1,40}$/', $id) || strpos($id, 'u') === 0) { sortir(['erreur' => 'id'], 400); } // les rendez-vous ajoutés (u…) passent par a=ajout
+  $annuler = ($d['annuler'] ?? '') === '1';
+  $avant = null; foreach (tousEvenements() as $x) { if ($x['id'] === $id) { $avant = $x; break; } }
+  if (!$annuler) {
+    $c = [
+      'titre' => champ($d, 'titre', 160), 'date' => lireDate(champ($d, 'date', 10)), 'heure' => lireHeure(champ($d, 'heure', 5)),
+      'lieu' => champ($d, 'lieu', 200), 'quartier' => champ($d, 'quartier', 80), 'lien' => champ($d, 'lien', 400),
+      'details' => champ($d, 'details', 1500), 'type' => champ($d, 'type', 40),
+    ];
+    if ($c['date'] === '' || $c['titre'] === '') { sortir(['erreur' => 'champs'], 400); }
+    if ($c['lien'] !== '' && !preg_match('#^https?://#i', $c['lien'])) { $c['lien'] = ''; }
+    if ($c['type'] === '') { $c['type'] = 'Autre'; }
+    $fin = lireDate(champ($d, 'date_fin', 10)); $c['date_fin'] = ($fin !== '' && $fin > $c['date']) ? $fin : '';
+    $c['important'] = (($d['important'] ?? '') === 'oui') ? 'oui' : '';
+    $coul = strtolower((string)($d['couleur'] ?? '')); $c['couleur'] = isset(COULEURS_AJOUT[$coul]) ? $coul : '';
+    if (!empty($avant['gid'])) { $c['gid'] = $avant['gid']; }
+    $c['le'] = date('c');
+  }
+  $h = fopen("$DATA/corrections.json", 'c+'); if (!$h) { sortir(['erreur' => 'ecriture'], 500); }
+  flock($h, LOCK_EX); $p = json_decode(stream_get_contents($h), true); if (!is_array($p)) { $p = []; }
+  $orig = $p[$id]['orig'] ?? null;
+  if ($orig === null && $avant) { $orig = []; foreach (CHAMPS_CORRECTION as $k) { $orig[$k] = $avant[$k] ?? ''; } } // version d'origine, gardée pour « revenir à l'original »
+  if ($annuler) { unset($p[$id]); } else { $c['orig'] = $orig; $p[$id] = $c; }
+  ftruncate($h, 0); rewind($h); fwrite($h, json_encode($p, JSON_UNESCAPED_UNICODE)); fflush($h); flock($h, LOCK_UN); fclose($h);
+  @file_put_contents("$DATA/journal-ajouts.log", date('c') . "\t" . ($annuler ? 'original' : 'corrige') . "\t$id\t"
+    . ($avant ? "{$avant['date']} " . ($avant['heure'] ?? '') . " {$avant['titre']}" : '?') . ($annuler ? '' : "\t→ {$c['date']} {$c['heure']} {$c['titre']}") . "\n", FILE_APPEND | LOCK_EX);
+  $forcer = ($annuler && $orig) ? array_merge($orig, ['id' => $id, 'gid' => $avant['gid'] ?? '']) : null;
+  sortirPuisGoogle(['ok' => true], $id, '', true, $forcer);
+}
+
 // ---------- Sondages de date (réponses des élus) ----------
 function sondages() {
   global $DATA; $f = "$DATA/sondages.json";
@@ -1172,8 +1269,9 @@ if ($a === 'presse' && !empty((config() ?? [])['presse_ia'])) { // désactivé :
 
 if ($a === 'data') {
   $d = donnees();
-  if (!empty($d['evenements']) || isset($d['maj'])) { $d['evenements'] = sansMasques(fusionIcal(array_merge($d['evenements'] ?? [], ajouts()))); }
+  if (!empty($d['evenements']) || isset($d['maj'])) { $d['evenements'] = listeEvenements($d); }
   $d['masques'] = array_keys(masques());
+  $d['corrections_v'] = versionCorrections();
   $d['presences'] = presences();
   $d['sondages'] = sondages();
   $d['ajout_actif'] = true; // ajout ouvert à tous ; le code d'accès, s'il est mis en place, protégera toute la plateforme
