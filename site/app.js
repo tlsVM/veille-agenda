@@ -1772,26 +1772,21 @@
   // ---------- Rendu ----------
   // ---------- Sondage de date (onglet « Sondage ») ----------
   var SONDAGE = {
-    id: 'prepa-cm-dec26', titre: 'Réunion de préparation du conseil municipal du 4 décembre',
-    texte: 'Trouvons une date pour nous réunir d\'ici le 2 décembre. Pour chaque créneau, répondez : Oui, « Ça ne m\'arrange pas, mais je me libérerai » ou Non.',
-    du: '2026-11-14', au: '2026-12-02', soir: '18:30', samedi: '09:00', samediLib: '9h / 9h30',
+    id: 'reunion-com-janv27', titre: 'Réunion communication interne et externe du groupe',
+    texte: 'Trouvons une date pour notre réunion sur la communication interne et externe du groupe, sur les deux premières semaines de janvier. Pour chaque créneau, répondez : Oui, « Ça ne m\'arrange pas, mais je me libérerai » ou Non.',
+    du: '2027-01-04', au: '2027-01-16', soir: '18:30', samedi: '18:30', samediLib: '18h30',
+    sauf: ['2027-01-08'],          // dates retirées du sondage (les 9 et 10 sont un week-end)
+    samedis: ['2027-01-16'],       // seul samedi proposé
     // Dates impossibles : affichées grisées avec la raison, sans réponse possible
-    exclus: {
-      '2026-11-16': 'Vincent : réunion citoyenne du Département à L\'Isle-en-Dodon',
-      '2026-11-18': 'Vincent : réunion citoyenne du Département à Castelnau-d\'Estrétefonds',
-      '2026-11-19': 'Vincent : réunion citoyenne du Département à Toulouse (Hôtel du Département)',
-      '2026-11-20': 'Vincent : réunion citoyenne du Département à Montastruc-la-Conseillère',
-      '2026-11-23': 'Vincent : réunion citoyenne du Département à Cazères',
-      '2026-11-24': 'Vincent : réunion citoyenne du Département à Salies-du-Salat',
-      '2026-11-30': 'Vincent : réunion citoyenne du Département à Villefranche-de-Lauragais',
-      '2026-12-02': 'Vincent : réunion citoyenne du Département à Bagnères-de-Luchon'
-    }
+    exclus: {}
   };
+  // Modèle du sondage précédent (24/11, terminé) : id 'prepa-cm-dec26', du 14/11 au 2/12, soirs 18h30 + samedis matin
   function creneauxSondage() {
     var out = [], d = dDe(SONDAGE.du), fin = dDe(SONDAGE.au);
     for (; d <= fin; d = ajout(d, 1)) {
       var k = cle(d), w = d.getDay();
-      if (w === 0) continue;
+      if (w === 0 || (SONDAGE.sauf || []).indexOf(k) >= 0) continue;
+      if (w === 6 && SONDAGE.samedis && SONDAGE.samedis.indexOf(k) < 0) continue;
       out.push(k + 'T' + (w === 6 ? SONDAGE.samedi : SONDAGE.soir));
     }
     return out;
@@ -1828,7 +1823,7 @@
     var leg = el('p', 'sond-res-leg'); leg.innerHTML = '<i class="c-oui">✓</i> oui · <i class="c-sib">~</i> je me libérerai · <i class="c-non">✗</i> non · <i class="c-vide">·</i> pas répondu';
     bx.appendChild(leg);
     var zone = el('div', 'sond-res-zone'); bx.appendChild(zone);
-    function lib(c) { var d = dDe(c.slice(0, 10)); return JC[d.getDay()] + ' ' + d.getDate() + ' ' + MC[d.getMonth()] + ' · ' + (d.getDay() === 6 ? '9h' : hFmt(c.slice(11))); }
+    function lib(c) { var d = dDe(c.slice(0, 10)); return JC[d.getDay()] + ' ' + d.getDate() + ' ' + MC[d.getMonth()] + ' · ' + (d.getDay() === 6 ? SONDAGE.samediLib : hFmt(c.slice(11))); }
     function dessiner() {
       zone.textContent = '';
       var lignes = crs.map(function (c) {
@@ -1869,7 +1864,7 @@
     m.addEventListener('click', function (e) { if (e.target === m) m.remove(); });
     m.appendChild(bx); document.body.appendChild(m); dessiner();
   }
-  var SONDAGE_ACTIF = false; // 24/11 : sondage terminé et retiré (sa définition reste ci-dessus comme modèle pour un prochain)
+  var SONDAGE_ACTIF = true; // 7/12 : sondage réunion com (janvier 2027) ; mettre false quand il est terminé
   function vueSondage(v) {
     if (!SONDAGE_ACTIF) {
       var z = el('section', 'bloc sond-vide');
