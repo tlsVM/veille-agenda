@@ -1831,10 +1831,10 @@
   // ---------- Sondage de date (onglet « Sondage ») ----------
   var SONDAGE = {
     id: 'reunion-com-janv27', titre: 'Réunion communication interne et externe du groupe',
-    texte: 'Trouvons une date pour notre réunion sur la communication interne et externe du groupe, en janvier (du 4 au 29). Pour chaque créneau, répondez : Oui, « Ça ne m\'arrange pas, mais je me libérerai » ou Non.',
-    du: '2027-01-04', au: '2027-01-29', soir: '18:30', samedi: '18:30', samediLib: '18h30',
+    texte: 'Trouvons une date pour notre réunion sur la communication interne et externe du groupe, en janvier (du 4 au 30). Pour chaque créneau, répondez : Oui, « Ça ne m\'arrange pas, mais je me libérerai » ou Non.',
+    du: '2027-01-04', au: '2027-01-30', soir: '18:30',
     sauf: ['2027-01-08'],          // dates retirées du sondage (les 9 et 10 sont un week-end)
-    samedis: ['2027-01-16'],       // seul samedi proposé
+    samedis: { '2027-01-16': '18:30', '2027-01-30': '09:30' }, // seuls samedis proposés, avec leur horaire
     // Dates impossibles : affichées grisées avec la raison, sans réponse possible
     exclus: {}
   };
@@ -1844,8 +1844,8 @@
     for (; d <= fin; d = ajout(d, 1)) {
       var k = cle(d), w = d.getDay();
       if (w === 0 || (SONDAGE.sauf || []).indexOf(k) >= 0) continue;
-      if (w === 6 && SONDAGE.samedis && SONDAGE.samedis.indexOf(k) < 0) continue;
-      out.push(k + 'T' + (w === 6 ? SONDAGE.samedi : SONDAGE.soir));
+      if (w === 6 && !(SONDAGE.samedis || {})[k]) continue;
+      out.push(k + 'T' + (w === 6 ? SONDAGE.samedis[k] : SONDAGE.soir));
     }
     return out;
   }
@@ -1881,7 +1881,7 @@
     var leg = el('p', 'sond-res-leg'); leg.innerHTML = '<i class="c-oui">✓</i> oui · <i class="c-sib">~</i> je me libérerai · <i class="c-non">✗</i> non · <i class="c-vide">·</i> pas répondu';
     bx.appendChild(leg);
     var zone = el('div', 'sond-res-zone'); bx.appendChild(zone);
-    function lib(c) { var d = dDe(c.slice(0, 10)); return JC[d.getDay()] + ' ' + d.getDate() + ' ' + MC[d.getMonth()] + ' · ' + (d.getDay() === 6 ? SONDAGE.samediLib : hFmt(c.slice(11))); }
+    function lib(c) { var d = dDe(c.slice(0, 10)); return JC[d.getDay()] + ' ' + d.getDate() + ' ' + MC[d.getMonth()] + ' · ' + hFmt(c.slice(11)) + (d.getDay() === 6 && c.slice(11) < '12:00' ? ' (matin)' : ''); }
     function dessiner() {
       zone.textContent = '';
       var lignes = crs.map(function (c) {
@@ -1969,7 +1969,7 @@
     // Meilleure date
     function score(c) { var r = R[c] || {}, o = 0, b = 0, n = 0; elus.forEach(function (e) { if (r[e] === 'oui') o++; else if (r[e] === 'sib') b++; else if (r[e] === 'non') n++; }); return { o: o, b: b, n: n, s: o * 2 + b - n * 3 }; }
     var best = null; [false, true].forEach(function (grise) { if (best) return; crs.forEach(function (c) { if (!!raisonsSondage(c).length !== grise) return; var x = score(c); if ((x.o + x.b) && (!best || x.o + x.b > best.x.o + best.x.b || (x.o + x.b === best.x.o + best.x.b && x.o > best.x.o))) best = { c: c, x: x, grise: grise }; }); });
-    function lib(c) { var d = dDe(c.slice(0, 10)); return JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS[d.getMonth()] + ' · ' + (d.getDay() === 6 ? SONDAGE.samediLib : hFmt(c.slice(11))); }
+    function lib(c) { var d = dDe(c.slice(0, 10)); return JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS[d.getMonth()] + ' · ' + hFmt(c.slice(11)) + (d.getDay() === 6 && c.slice(11) < '12:00' ? ' (matin)' : ''); }
     if (best) { var bb = el('div', 'sond-best'); bb.appendChild(el('span', '', '🏆 Meilleure date pour l\'instant')); bb.appendChild(el('b', '', lib(best.c))); if (best.grise) bb.appendChild(el('span', 'sond-imp', 'date en principe indisponible')); bb.appendChild(el('span', '', best.x.o + ' oui · ' + best.x.b + ' « je me libérerai » · ' + best.x.n + ' non')); v.appendChild(bb); }
     var peutRep = moi && elus.indexOf(moi) >= 0;
     if (!peutRep) v.appendChild(el('p', 'sond-aide', moi ? '👉 Choisissez le nom d\'un·e élu·e dans le rond en haut à droite pour répondre à sa place.' : '👉 Choisissez votre nom dans le rond en haut à droite pour répondre.'));
