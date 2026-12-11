@@ -1831,8 +1831,8 @@
   // ---------- Sondage de date (onglet « Sondage ») ----------
   var SONDAGE = {
     id: 'reunion-com-janv27', titre: 'Réunion communication interne et externe du groupe',
-    texte: 'Trouvons une date pour notre réunion sur la communication interne et externe du groupe, du 4 au 18 janvier. Pour chaque créneau, répondez : Oui, « Ça ne m\'arrange pas, mais je me libérerai » ou Non.',
-    du: '2027-01-04', au: '2027-01-18', soir: '18:30', samedi: '18:30', samediLib: '18h30',
+    texte: 'Trouvons une date pour notre réunion sur la communication interne et externe du groupe, en janvier (du 4 au 29). Pour chaque créneau, répondez : Oui, « Ça ne m\'arrange pas, mais je me libérerai » ou Non.',
+    du: '2027-01-04', au: '2027-01-29', soir: '18:30', samedi: '18:30', samediLib: '18h30',
     sauf: ['2027-01-08'],          // dates retirées du sondage (les 9 et 10 sont un week-end)
     samedis: ['2027-01-16'],       // seul samedi proposé
     // Dates impossibles : affichées grisées avec la raison, sans réponse possible
