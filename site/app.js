@@ -1834,7 +1834,7 @@
     texte: 'Trouvons une date pour notre réunion sur la communication interne et externe du groupe, en janvier (du 4 au 30). Pour chaque créneau, répondez : Oui, « Ça ne m\'arrange pas, mais je me libérerai » ou Non.',
     du: '2027-01-04', au: '2027-01-30', soir: '18:30',
     sauf: ['2027-01-08'],          // dates retirées du sondage (les 9 et 10 sont un week-end)
-    samedis: { '2027-01-16': '18:30', '2027-01-30': '09:30' }, // seuls samedis proposés, avec leur horaire
+    samedis: { '2027-01-16': '09:30', '2027-01-30': '09:30' }, // seuls samedis proposés, avec leur horaire
     // Dates impossibles : affichées grisées avec la raison, sans réponse possible
     exclus: {}
   };
